@@ -78,6 +78,8 @@ interface SaleRecord {
   retailDiscountAmount: string;
   medicalDiscountTotal?: number;
   retailDiscountTotal?: number;
+  medicalNetRevenue?: number;
+  retailNetRevenue?: number;
   overallDiscountAmount: string;
   itemDiscountAmount: string;
   discountAmount: string;
@@ -292,6 +294,14 @@ export default function SalesPage() {
   );
   const periodRetailDiscounts = filteredSales.reduce(
     (acc, sale) => acc + (Number(sale.retailDiscountTotal ?? sale.retailDiscountAmount) || 0),
+    0
+  );
+  const periodMedicalNetSales = filteredSales.reduce(
+    (acc, sale) => acc + (Number(sale.medicalNetRevenue) || 0),
+    0
+  );
+  const periodRetailNetSales = filteredSales.reduce(
+    (acc, sale) => acc + (Number(sale.retailNetRevenue) || 0),
     0
   );
   const periodExpenses = filteredExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
@@ -774,7 +784,7 @@ export default function SalesPage() {
       </div>
 
       {/* Real-Time Revenue Performance Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
         {/* Net Revenue Hero Card */}
         <div className="bg-gradient-to-br from-[#1a2f5e] to-[#243d78] text-white p-4 sm:p-5 rounded-2xl shadow-sm col-span-2 sm:col-span-1">
           <div className="flex items-center justify-between text-teal-200 mb-2">
@@ -789,26 +799,6 @@ export default function SalesPage() {
           </p>
         </div>
 
-        {/* Pet food, litter & accessories */}
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
-          <div className="flex items-center justify-between text-emerald-600 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Pet Food &amp; Accessories</span>
-            <TrendingUp size={18} />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-gray-800">৳{summary.petFoodAccessoriesRevenue}</p>
-          <p className="text-xs text-gray-400 mt-1">All-time retail sales</p>
-        </div>
-
-        {/* Medical services & drugs */}
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
-          <div className="flex items-center justify-between text-blue-600 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Medical &amp; Drugs</span>
-            <Receipt size={18} />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-gray-800">৳{summary.medicalServicesDrugsRevenue}</p>
-          <p className="text-xs text-gray-400 mt-1">All-time medical sales</p>
-        </div>
-
         {/* Total sales */}
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
           <div className="flex items-center justify-between text-indigo-600 mb-2">
@@ -819,8 +809,48 @@ export default function SalesPage() {
           <p className="text-xs text-gray-400 mt-1">All-time combined sales</p>
         </div>
 
-        {/* Medical & drugs discounts */}
+        {/* Pet food, litter & accessories sales */}
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
+          <div className="flex items-center justify-between text-emerald-600 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Pet Food &amp; Accessories</span>
+            <TrendingUp size={18} />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-gray-800">৳{summary.petFoodAccessoriesRevenue}</p>
+          <p className="text-xs text-gray-400 mt-1">All-time retail sales</p>
+        </div>
+
+        {/* Pet food & accessories discounts */}
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-sm">
+          <div className="flex items-center justify-between text-emerald-600 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Pet Food &amp; Accessories Discounts</span>
+            <Percent size={18} />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-amber-600">৳{periodRetailDiscounts.toFixed(2)}</p>
+          <p className="text-xs text-gray-400 mt-1">Selected period · retail group only</p>
+        </div>
+
+        {/* Pet food & accessories net sales */}
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-sm">
+          <div className="flex items-center justify-between text-emerald-700 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Pet Food &amp; Accessories Net Sales</span>
+            <TrendingUp size={18} />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-emerald-700">৳{periodRetailNetSales.toFixed(2)}</p>
+          <p className="text-xs text-gray-400 mt-1">Selected period · after discounts</p>
+        </div>
+
+        {/* Medical services & drugs sales */}
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
+          <div className="flex items-center justify-between text-blue-600 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Medical &amp; Drugs</span>
+            <Receipt size={18} />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-gray-800">৳{summary.medicalServicesDrugsRevenue}</p>
+          <p className="text-xs text-gray-400 mt-1">All-time medical sales</p>
+        </div>
+
+        {/* Medical & drugs discounts */}
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-blue-200 shadow-sm">
           <div className="flex items-center justify-between text-blue-600 mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Medical &amp; Drugs Discounts</span>
             <Percent size={18} />
@@ -829,14 +859,14 @@ export default function SalesPage() {
           <p className="text-xs text-gray-400 mt-1">Selected period · medical group only</p>
         </div>
 
-        {/* Pet food & accessories discounts */}
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
-          <div className="flex items-center justify-between text-emerald-600 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Pet Food &amp; Accessories Discounts</span>
-            <Percent size={18} />
+        {/* Medical & drugs net sales */}
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-blue-200 shadow-sm">
+          <div className="flex items-center justify-between text-blue-700 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Medical &amp; Drugs Net Sales</span>
+            <Receipt size={18} />
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-amber-600">৳{periodRetailDiscounts.toFixed(2)}</p>
-          <p className="text-xs text-gray-400 mt-1">Selected period · retail group only</p>
+          <p className="text-xl sm:text-2xl font-bold text-blue-700">৳{periodMedicalNetSales.toFixed(2)}</p>
+          <p className="text-xs text-gray-400 mt-1">Selected period · after discounts</p>
         </div>
 
         {/* Total Expenses */}

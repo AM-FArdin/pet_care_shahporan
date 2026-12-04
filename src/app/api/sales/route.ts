@@ -124,11 +124,13 @@ export async function GET(req: NextRequest) {
       const medicalOverallShare = remainingSubtotal > 0
         ? remainingOverallDiscount * medicalAfterCategoryDiscount / remainingSubtotal
         : 0;
+      const retailOverallShare = remainingOverallDiscount - medicalOverallShare;
       return {
         ...sale,
         medicalDiscountTotal: categoryTotals.medical.itemDiscount + medicalCategoryDiscount + medicalOverallShare,
-        retailDiscountTotal:
-          categoryTotals.retail.itemDiscount + retailCategoryDiscount + remainingOverallDiscount - medicalOverallShare,
+        retailDiscountTotal: categoryTotals.retail.itemDiscount + retailCategoryDiscount + retailOverallShare,
+        medicalNetRevenue: Math.max(0, medicalAfterCategoryDiscount - medicalOverallShare),
+        retailNetRevenue: Math.max(0, retailAfterCategoryDiscount - retailOverallShare),
       };
     });
 
