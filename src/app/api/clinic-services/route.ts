@@ -29,6 +29,24 @@ export async function POST(req: NextRequest) {
     const name = body.name?.trim();
     const fee = Number(body.fee);
     if (!name || !Number.isFinite(fee) || fee < 0) return NextResponse.json({ error: "Service name and a valid fee are required." }, { status: 400 });
+    let existing;
+    try {
+      [existing] = await db.select().from(clinicServices).where(eq(clinicServices.name, name)).limit(1);
+    } catch {
+      await ensureTablesExist();
+      [existing] = await db.select().from(clinicServices).where(eq(clinicServices.name, name)).limit(1);
+    }
+    if (existing?.isActive) {
+      return NextResponse.json({ error: "A clinic service with this name already exists." }, { status: 409 });
+    }
+    if (existing) {
+      const [service] = await db
+        .update(clinicServices)
+        .set({ fee: fee.toFixed(2), isActive: true, updatedAt: new Date() })
+        .where(eq(clinicServices.id, existing.id))
+        .returning();
+      return NextResponse.json(service, { status: 201 });
+    }
     let service;
     try {
       [service] = await db.insert(clinicServices).values({ name, fee: fee.toFixed(2) }).returning();

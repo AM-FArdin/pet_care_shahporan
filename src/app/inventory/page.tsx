@@ -124,6 +124,25 @@ export default function InventoryPage() {
     setNewServiceFee("");
   };
 
+  const deleteService = async (service: { id: number; name: string }) => {
+    if (!confirm(`Remove "${service.name}" from active clinic services? Past invoices will be kept.`)) return;
+    setSavingServiceId(service.id);
+    try {
+      const res = await fetch(`/api/clinic-services/${service.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(data.error || "Failed to remove clinic service.");
+        return;
+      }
+      setServices((current) => current.filter((item) => item.id !== service.id));
+      setSelectedServiceId((current) => current === service.id ? null : current);
+    } catch {
+      alert("Failed to remove clinic service.");
+    } finally {
+      setSavingServiceId(null);
+    }
+  };
+
   const handleInitDb = async () => {
     setInitLoading(true);
     setInitSuccess(null);
@@ -375,7 +394,7 @@ export default function InventoryPage() {
             Select a service to view or edit its fee
             <select
               value={selectedServiceId ?? ""}
-              onChange={(e) => setSelectedServiceId(Number(e.target.value))}
+              onChange={(e) => setSelectedServiceId(e.target.value ? Number(e.target.value) : null)}
               className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
             >
               <option value="">Choose a service to edit</option>
@@ -402,6 +421,7 @@ export default function InventoryPage() {
               <span className="text-sm text-gray-500">৳</span>
               <input min="0" step="0.01" type="number" value={service.fee} onChange={(e) => setServices((current) => current.map((item) => item.id === service.id ? { ...item, fee: e.target.value } : item))} className="w-32 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" aria-label={`${service.name} fee`} />
               <button type="button" onClick={() => saveServiceFee(service)} disabled={savingServiceId === service.id} className="px-2.5 py-1.5 rounded-lg bg-[#1a7f7f] text-white text-xs font-medium disabled:opacity-60">{savingServiceId === service.id ? "..." : "Save"}</button>
+              <button type="button" onClick={() => deleteService(service)} disabled={savingServiceId === service.id} className="px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 text-xs font-medium hover:bg-red-50 disabled:opacity-60" aria-label={`Remove ${service.name}`}>Remove</button>
             </div>
           </div>
         ))}

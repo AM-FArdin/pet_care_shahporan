@@ -1,7 +1,9 @@
 import { db, isDbConfigured } from "@/lib/db";
+import { ensureTablesExist } from "@/lib/db/init";
 import { sales, saleItems, inventory } from "@/lib/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
+import { calculateDiscountAmount, getSaleDiscountGroup } from "@/lib/sales-discounts";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +39,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       const {
         customerName, customerPhone, ownerId, petId, petName, items,
         discountType = "none", discountValue = 0, paidAmount = 0,
+        medicalDiscountType = "none", medicalDiscountValue = 0,
+        retailDiscountType = "none", retailDiscountValue = 0,
         paymentMethod = "Cash", paymentReference, doctorOrStaff, notes,
       } = body;
       if (!customerName?.trim() || !Array.isArray(items) || items.length === 0) {
         return NextResponse.json({ error: "Customer name and at least one item are required." }, { status: 400 });
       }
+      await ensureTablesExist();
       const normalizedItems = items.map((item) => ({
         itemType: item.itemType === "product" ? "product" : "service",
         inventoryId: item.inventoryId ? parseInt(item.inventoryId) : null,
@@ -53,17 +58,49 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       if (normalizedItems.some((item) => !item.name || !Number.isFinite(item.unitPrice) || item.unitPrice < 0 || !Number.isInteger(item.quantity) || item.quantity < 1)) {
         return NextResponse.json({ error: "Each item needs a valid name, price, and quantity." }, { status: 400 });
       }
+      const inventoryIds = [...new Set(normalizedItems
+        .map((item) => item.inventoryId)
+        .filter((inventoryId): inventoryId is number => inventoryId !== null && Number.isInteger(inventoryId) && inventoryId > 0))];
+      const inventoryCategories = inventoryIds.length
+        ? await db.select({ id: inventory.id, category: inventory.category }).from(inventory).where(inArray(inventory.id, inventoryIds))
+        : [];
+      const categoryByInventoryId = new Map(inventoryCategories.map((item) => [item.id, item.category]));
       const subtotal = normalizedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
       const itemDiscountAmount = normalizedItems.reduce(
         (sum, item) => sum + item.unitPrice * item.quantity * item.discountPercentage / 100,
         0
       );
       const afterItemDiscounts = Math.max(0, subtotal - itemDiscountAmount);
-      const numericDiscount = Math.max(0, Number(discountValue) || 0);
-      const rawDiscount = discountType === "percentage" ? afterItemDiscounts * numericDiscount / 100 : discountType === "fixed" ? numericDiscount : 0;
-      const overallDiscountAmount = Math.min(rawDiscount, afterItemDiscounts);
-      const discountAmount = itemDiscountAmount + overallDiscountAmount;
-      const totalAmount = Math.max(0, afterItemDiscounts - overallDiscountAmount);
+      const groupSubtotals = normalizedItems.reduce(
+        (groups, item) => {
+          const itemTotal = item.unitPrice * item.quantity * (1 - item.discountPercentage / 100);
+          const group = getSaleDiscountGroup(item.itemType, item.inventoryId === null ? null : categoryByInventoryId.get(item.inventoryId));
+          groups[group] += itemTotal;
+          return groups;
+        },
+        { medical: 0, retail: 0 }
+      );
+      const normalizeDiscountType = (type: string) =>
+        type === "percentage" || type === "fixed" ? type : "none";
+      const normalizedMedicalDiscountType = normalizeDiscountType(medicalDiscountType);
+      const normalizedRetailDiscountType = normalizeDiscountType(retailDiscountType);
+      const numericMedicalDiscount = normalizedMedicalDiscountType === "percentage"
+        ? Math.min(100, Math.max(0, Number(medicalDiscountValue) || 0))
+        : Math.max(0, Number(medicalDiscountValue) || 0);
+      const numericRetailDiscount = normalizedRetailDiscountType === "percentage"
+        ? Math.min(100, Math.max(0, Number(retailDiscountValue) || 0))
+        : Math.max(0, Number(retailDiscountValue) || 0);
+      const medicalDiscountAmount = calculateDiscountAmount(normalizedMedicalDiscountType, numericMedicalDiscount, groupSubtotals.medical);
+      const retailDiscountAmount = calculateDiscountAmount(normalizedRetailDiscountType, numericRetailDiscount, groupSubtotals.retail);
+      const afterCategoryDiscounts = Math.max(0, afterItemDiscounts - medicalDiscountAmount - retailDiscountAmount);
+      const normalizedDiscountType = normalizeDiscountType(discountType);
+      const numericDiscount = normalizedDiscountType === "percentage"
+        ? Math.min(100, Math.max(0, Number(discountValue) || 0))
+        : Math.max(0, Number(discountValue) || 0);
+      const rawDiscount = normalizedDiscountType === "percentage" ? afterCategoryDiscounts * numericDiscount / 100 : normalizedDiscountType === "fixed" ? numericDiscount : 0;
+      const overallDiscountAmount = Math.min(rawDiscount, afterCategoryDiscounts);
+      const discountAmount = itemDiscountAmount + medicalDiscountAmount + retailDiscountAmount + overallDiscountAmount;
+      const totalAmount = Math.max(0, afterCategoryDiscounts - overallDiscountAmount);
       const numPaid = Math.max(0, Number(paidAmount) || 0);
       const changeAmount = Math.max(0, numPaid - totalAmount);
       const [existing] = await db.select().from(sales).where(eq(sales.id, saleId));
@@ -84,8 +121,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
           petId: petId ? parseInt(petId) : null,
           petName: petName || null,
           subtotal: subtotal.toFixed(2),
-          discountType,
+          discountType: normalizedDiscountType,
           discountValue: numericDiscount.toFixed(2),
+          medicalDiscountType: normalizedMedicalDiscountType,
+          medicalDiscountValue: numericMedicalDiscount.toFixed(2),
+          medicalDiscountAmount: medicalDiscountAmount.toFixed(2),
+          retailDiscountType: normalizedRetailDiscountType,
+          retailDiscountValue: numericRetailDiscount.toFixed(2),
+          retailDiscountAmount: retailDiscountAmount.toFixed(2),
           overallDiscountAmount: overallDiscountAmount.toFixed(2),
           itemDiscountAmount: itemDiscountAmount.toFixed(2),
           discountAmount: discountAmount.toFixed(2),

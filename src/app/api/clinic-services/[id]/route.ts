@@ -32,3 +32,21 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Failed to update clinic service" }, { status: 500 });
   }
 }
+
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!isDbConfigured || !db) return NextResponse.json({ error: "Database not configured" }, { status: 503 });
+  try {
+    const id = Number((await params).id);
+    if (!Number.isInteger(id) || id < 1) return NextResponse.json({ error: "Invalid service id." }, { status: 400 });
+    const [service] = await db
+      .update(clinicServices)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(eq(clinicServices.id, id))
+      .returning({ id: clinicServices.id });
+    if (!service) return NextResponse.json({ error: "Service not found" }, { status: 404 });
+    return NextResponse.json({ success: true, message: "Clinic service removed from active services." });
+  } catch (error) {
+    console.error("Error deleting clinic service:", error);
+    return NextResponse.json({ error: "Failed to delete clinic service" }, { status: 500 });
+  }
+}

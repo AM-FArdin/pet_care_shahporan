@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { Owner, InventoryItem } from "@/lib/db/schema";
 import * as XLSX from "xlsx";
+import { calculateDiscountAmount, getSaleDiscountGroup } from "@/lib/sales-discounts";
 
 export interface ExpenseRecord {
   id: number;
@@ -69,6 +70,14 @@ interface SaleRecord {
   subtotal: string;
   discountType: string;
   discountValue: string;
+  medicalDiscountType: string;
+  medicalDiscountValue: string;
+  medicalDiscountAmount: string;
+  retailDiscountType: string;
+  retailDiscountValue: string;
+  retailDiscountAmount: string;
+  medicalDiscountTotal?: number;
+  retailDiscountTotal?: number;
   overallDiscountAmount: string;
   itemDiscountAmount: string;
   discountAmount: string;
@@ -156,6 +165,10 @@ export default function SalesPage() {
   const [saleItemsList, setSaleItemsList] = useState<SaleItemInput[]>([]);
   const [discountType, setDiscountType] = useState<"none" | "percentage" | "fixed">("none");
   const [discountValue, setDiscountValue] = useState<number>(0);
+  const [medicalDiscountType, setMedicalDiscountType] = useState<"none" | "percentage" | "fixed">("none");
+  const [medicalDiscountValue, setMedicalDiscountValue] = useState<number>(0);
+  const [retailDiscountType, setRetailDiscountType] = useState<"none" | "percentage" | "fixed">("none");
+  const [retailDiscountValue, setRetailDiscountValue] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [paymentReference, setPaymentReference] = useState("");
   const [paidAmount, setPaidAmount] = useState<string>("");
@@ -273,6 +286,14 @@ export default function SalesPage() {
 
   const periodGrossSales = filteredSales.reduce((acc, s) => acc + (Number(s.subtotal) || Number(s.totalAmount) || 0), 0);
   const periodDiscounts = filteredSales.reduce((acc, s) => acc + (Number(s.discountAmount) || 0), 0);
+  const periodMedicalDiscounts = filteredSales.reduce(
+    (acc, sale) => acc + (Number(sale.medicalDiscountTotal ?? sale.medicalDiscountAmount) || 0),
+    0
+  );
+  const periodRetailDiscounts = filteredSales.reduce(
+    (acc, sale) => acc + (Number(sale.retailDiscountTotal ?? sale.retailDiscountAmount) || 0),
+    0
+  );
   const periodExpenses = filteredExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
   const periodNetRevenue = (periodGrossSales - periodDiscounts) - periodExpenses;
 
@@ -388,6 +409,10 @@ export default function SalesPage() {
     setSaleItemsList([]);
     setDiscountType("none");
     setDiscountValue(0);
+    setMedicalDiscountType("none");
+    setMedicalDiscountValue(0);
+    setRetailDiscountType("none");
+    setRetailDiscountValue(0);
     setPaymentMethod("Cash");
     setPaymentReference("");
     setPaidAmount("");
@@ -419,6 +444,10 @@ export default function SalesPage() {
       })));
       setDiscountType(sale.discountType as "none" | "percentage" | "fixed");
       setDiscountValue(Number(sale.discountValue) || 0);
+      setMedicalDiscountType((sale.medicalDiscountType || "none") as "none" | "percentage" | "fixed");
+      setMedicalDiscountValue(Number(sale.medicalDiscountValue) || 0);
+      setRetailDiscountType((sale.retailDiscountType || "none") as "none" | "percentage" | "fixed");
+      setRetailDiscountValue(Number(sale.retailDiscountValue) || 0);
       setPaymentMethod(sale.paymentMethod);
       setPaymentReference(sale.paymentReference || "");
       setPaidAmount(sale.paidAmount);
@@ -512,15 +541,36 @@ export default function SalesPage() {
     0
   );
   const afterItemDiscounts = Math.max(0, subtotal - itemDiscountAmount);
+  const discountGroupSubtotals = saleItemsList.reduce(
+    (groups, item) => {
+      const itemSubtotal = (Number(item.unitPrice) || 0) * (Number(item.quantity) || 1);
+      const discountedSubtotal = itemSubtotal * (1 - (Number(item.discountPercentage) || 0) / 100);
+      const category = inventoryItems.find((inventoryItem) => inventoryItem.id === item.inventoryId)?.category;
+      groups[getSaleDiscountGroup(item.itemType, category)] += discountedSubtotal;
+      return groups;
+    },
+    { medical: 0, retail: 0 }
+  );
+  const medicalDiscountAmount = calculateDiscountAmount(
+    medicalDiscountType,
+    medicalDiscountValue,
+    discountGroupSubtotals.medical
+  );
+  const retailDiscountAmount = calculateDiscountAmount(
+    retailDiscountType,
+    retailDiscountValue,
+    discountGroupSubtotals.retail
+  );
+  const afterCategoryDiscounts = Math.max(0, afterItemDiscounts - medicalDiscountAmount - retailDiscountAmount);
   let discountAmount = 0;
   if (discountType === "percentage") {
-    discountAmount = (afterItemDiscounts * (Number(discountValue) || 0)) / 100;
+    discountAmount = (afterCategoryDiscounts * (Number(discountValue) || 0)) / 100;
   } else if (discountType === "fixed") {
     discountAmount = Number(discountValue) || 0;
   }
-  discountAmount = Math.min(discountAmount, afterItemDiscounts);
-  const totalDiscountAmount = itemDiscountAmount + discountAmount;
-  const totalAmount = Math.max(0, afterItemDiscounts - discountAmount);
+  discountAmount = Math.min(discountAmount, afterCategoryDiscounts);
+  const totalDiscountAmount = itemDiscountAmount + medicalDiscountAmount + retailDiscountAmount + discountAmount;
+  const totalAmount = Math.max(0, afterCategoryDiscounts - discountAmount);
 
   const numPaid = paidAmount === "" ? totalAmount : Number(paidAmount) || 0;
   const changeAmount = Math.max(0, numPaid - totalAmount);
@@ -546,6 +596,10 @@ export default function SalesPage() {
         items: saleItemsList,
         discountType,
         discountValue,
+        medicalDiscountType,
+        medicalDiscountValue,
+        retailDiscountType,
+        retailDiscountValue,
         discountAmount: totalDiscountAmount,
         itemDiscountAmount,
         overallDiscountAmount: discountAmount,
@@ -720,7 +774,7 @@ export default function SalesPage() {
       </div>
 
       {/* Real-Time Revenue Performance Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-7 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Net Revenue Hero Card */}
         <div className="bg-gradient-to-br from-[#1a2f5e] to-[#243d78] text-white p-4 sm:p-5 rounded-2xl shadow-sm col-span-2 sm:col-span-1">
           <div className="flex items-center justify-between text-teal-200 mb-2">
@@ -765,14 +819,24 @@ export default function SalesPage() {
           <p className="text-xs text-gray-400 mt-1">All-time combined sales</p>
         </div>
 
-        {/* Total Discounts */}
+        {/* Medical & drugs discounts */}
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
-          <div className="flex items-center justify-between text-amber-500 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Discounts</span>
+          <div className="flex items-center justify-between text-blue-600 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Medical &amp; Drugs Discounts</span>
             <Percent size={18} />
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-amber-600">৳{periodDiscounts.toFixed(2)}</p>
-          <p className="text-xs text-gray-400 mt-1">Concessions given</p>
+          <p className="text-xl sm:text-2xl font-bold text-amber-600">৳{periodMedicalDiscounts.toFixed(2)}</p>
+          <p className="text-xs text-gray-400 mt-1">Selected period · medical group only</p>
+        </div>
+
+        {/* Pet food & accessories discounts */}
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm">
+          <div className="flex items-center justify-between text-emerald-600 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Pet Food &amp; Accessories Discounts</span>
+            <Percent size={18} />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-amber-600">৳{periodRetailDiscounts.toFixed(2)}</p>
+          <p className="text-xs text-gray-400 mt-1">Selected period · retail group only</p>
         </div>
 
         {/* Total Expenses */}
@@ -1440,11 +1504,66 @@ export default function SalesPage() {
               {/* Discount Calculation Section */}
               <div className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-amber-900 mb-3 flex items-center gap-1.5">
-                  <Percent size={14} /> Discount & Concession Calculation
+                  <Percent size={14} /> Category Discounts & Concessions
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {[
+                    {
+                      key: "medical",
+                      label: "Medical & Drugs",
+                      type: medicalDiscountType,
+                      setType: setMedicalDiscountType,
+                      value: medicalDiscountValue,
+                      setValue: setMedicalDiscountValue,
+                      amount: medicalDiscountAmount,
+                      subtotal: discountGroupSubtotals.medical,
+                    },
+                    {
+                      key: "retail",
+                      label: "Pet Food, Litter & Accessories",
+                      type: retailDiscountType,
+                      setType: setRetailDiscountType,
+                      value: retailDiscountValue,
+                      setValue: setRetailDiscountValue,
+                      amount: retailDiscountAmount,
+                      subtotal: discountGroupSubtotals.retail,
+                    },
+                  ].map((group) => (
+                    <div key={group.key} className="rounded-lg border border-amber-200 bg-white p-3">
+                      <label className="block text-xs font-medium text-gray-700 mb-1">{group.label}</label>
+                      <select
+                        value={group.type}
+                        onChange={(event) => group.setType(event.target.value as "none" | "percentage" | "fixed")}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      >
+                        <option value="none">No Discount</option>
+                        <option value="percentage">Percentage (%)</option>
+                        <option value="fixed">Fixed Amount (৳)</option>
+                      </select>
+                      {group.type !== "none" && (
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          max={group.type === "percentage" ? 100 : group.subtotal}
+                          value={group.value || ""}
+                          onChange={(event) => group.setValue(
+                            group.type === "percentage"
+                              ? Math.min(100, Math.max(0, parseFloat(event.target.value) || 0))
+                              : Math.max(0, parseFloat(event.target.value) || 0)
+                          )}
+                          placeholder={group.type === "percentage" ? "Discount %" : "Discount amount"}
+                          aria-label={`${group.label} discount`}
+                          className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                        />
+                      )}
+                      <p className="mt-2 text-xs text-amber-700">
+                        Applied: -৳{group.amount.toFixed(2)}
+                      </p>
+                    </div>
+                  ))}
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">Discount Type</label>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Additional Overall Discount</label>
                     <select
                       value={discountType}
                       onChange={(e) => setDiscountType(e.target.value as "none" | "percentage" | "fixed")}
@@ -1467,18 +1586,20 @@ export default function SalesPage() {
                         step="0.01"
                         max={discountType === "percentage" ? 100 : subtotal}
                         value={discountValue || ""}
-                        onChange={(e) => setDiscountValue(parseFloat(e.target.value) || 0)}
+                        onChange={(e) => setDiscountValue(
+                          discountType === "percentage"
+                            ? Math.min(100, Math.max(0, parseFloat(e.target.value) || 0))
+                            : Math.max(0, parseFloat(e.target.value) || 0)
+                        )}
                         placeholder="0"
                         className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
                       />
                     </div>
                   )}
 
-                  <div className="sm:col-span-1 flex flex-col justify-center">
-                    <span className="text-xs text-gray-500">Concession Applied:</span>
-                    <span className="text-base font-bold text-amber-700">
-                      -৳{discountAmount.toFixed(2)}
-                    </span>
+                  <div className="flex flex-col justify-center rounded-lg border border-amber-200 bg-white p-3">
+                    <span className="text-xs text-gray-500">Overall concession applied:</span>
+                    <span className="text-base font-bold text-amber-700">-৳{discountAmount.toFixed(2)}</span>
                   </div>
                 </div>
               </div>
@@ -1561,13 +1682,25 @@ export default function SalesPage() {
                     </div>
                     {itemDiscountAmount > 0 && (
                       <div className="flex justify-between text-amber-600">
-                        <span>Service discounts:</span>
+                        <span>Item discounts:</span>
                         <span className="font-semibold">-৳{itemDiscountAmount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {medicalDiscountAmount > 0 && (
+                      <div className="flex justify-between text-amber-600">
+                        <span>Medical &amp; drugs discount:</span>
+                        <span className="font-semibold">-৳{medicalDiscountAmount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {retailDiscountAmount > 0 && (
+                      <div className="flex justify-between text-amber-600">
+                        <span>Pet food &amp; accessories discount:</span>
+                        <span className="font-semibold">-৳{retailDiscountAmount.toFixed(2)}</span>
                       </div>
                     )}
                     {discountAmount > 0 && (
                       <div className="flex justify-between text-amber-600">
-                        <span>Overall discount:</span>
+                        <span>Additional overall discount:</span>
                         <span className="font-semibold">-৳{discountAmount.toFixed(2)}</span>
                       </div>
                     )}
@@ -1688,9 +1821,33 @@ export default function SalesPage() {
                   <span>Subtotal:</span>
                   <span>৳{viewSale.subtotal}</span>
                 </div>
-                {Number(viewSale.discountAmount) > 0 && (
+                {Number(viewSale.itemDiscountAmount) > 0 && (
                   <div className="flex justify-between text-amber-600">
-                    <span>Discount / Concession:</span>
+                    <span>Item discounts:</span>
+                    <span>-৳{viewSale.itemDiscountAmount}</span>
+                  </div>
+                )}
+                {Number(viewSale.medicalDiscountAmount) > 0 && (
+                  <div className="flex justify-between text-amber-600">
+                    <span>Medical &amp; drugs discount:</span>
+                    <span>-৳{viewSale.medicalDiscountAmount}</span>
+                  </div>
+                )}
+                {Number(viewSale.retailDiscountAmount) > 0 && (
+                  <div className="flex justify-between text-amber-600">
+                    <span>Pet food &amp; accessories discount:</span>
+                    <span>-৳{viewSale.retailDiscountAmount}</span>
+                  </div>
+                )}
+                {Number(viewSale.overallDiscountAmount) > 0 && (
+                  <div className="flex justify-between text-amber-600">
+                    <span>Additional overall discount:</span>
+                    <span>-৳{viewSale.overallDiscountAmount}</span>
+                  </div>
+                )}
+                {Number(viewSale.discountAmount) > 0 && (
+                  <div className="flex justify-between text-amber-700 font-semibold">
+                    <span>Total discount:</span>
                     <span>-৳{viewSale.discountAmount}</span>
                   </div>
                 )}
